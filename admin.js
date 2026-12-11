@@ -1,5 +1,7 @@
 /* RSMFLIX — admin: GitHub writes for My films and catalogue overrides,
-   plus the optional TMDB key. No backend: everything goes to api.github.com. */
+   plus the optional TMDB key. No backend: everything goes to api.github.com.
+   The token and the TMDB key are held in memory for this page session only:
+   never localStorage, sessionStorage, IndexedDB, cookies or the URL. */
 (function () {
   'use strict';
 
@@ -10,7 +12,10 @@
   var REPO = 'rsmflix';
   var BRANCH = 'main';
   var API = 'https://api.github.com';
-  var TOKEN_KEY = 'rsmflix.admin.token';
+  /* Older builds saved the token in localStorage. It is a write token and
+     every project on darkcp0.github.io shares this origin, so nothing here
+     may persist it. The old key is kept only so it can be purged. */
+  var LEGACY_TOKEN_KEY = 'rsmflix.admin.token';
   var MANIFEST = 'myfilms.json';
   var OVERRIDES = 'overrides.json';
   var SITE = './';
@@ -192,16 +197,15 @@
 
   /* ---------------- connection ---------------- */
 
-  function saveToken(token) {
-    try { localStorage.setItem(TOKEN_KEY, token); } catch (e) {}
-  }
-
-  function loadToken() {
-    try { return String(localStorage.getItem(TOKEN_KEY) || '').trim(); } catch (e) { return ''; }
+  /* The token lives in state.token, in memory, until the tab is closed or
+     reloaded. Nothing writes it to storage. */
+  function purgeStoredToken() {
+    try { localStorage.removeItem(LEGACY_TOKEN_KEY); } catch (e) {}
+    try { sessionStorage.removeItem(LEGACY_TOKEN_KEY); } catch (e) {}
   }
 
   function forgetToken() {
-    try { localStorage.removeItem(TOKEN_KEY); } catch (e) {}
+    purgeStoredToken();
     state.token = '';
     state.user = '';
     $('app').hidden = true;
@@ -227,7 +231,6 @@
         return (user && user.login) || 'darkcp0';
       }).catch(function () { return 'darkcp0'; }).then(function (login) {
         state.user = login;
-        saveToken(state.token);
         setMsg($('gate-msg'), '', '');
         enterApp();
         return true;
@@ -908,10 +911,9 @@
   }
 
   document.addEventListener('DOMContentLoaded', function () {
+    purgeStoredToken();
     wireLanguage();
     wire();
     renderTmdbState();
-    var saved = loadToken();
-    if (saved) connect(saved);
   });
 })();
