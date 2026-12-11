@@ -1,5 +1,19 @@
 {
   "version": 1,
-  "updated": "2026-12-11T20:00:00.000Z",
-  "films": []
+  "updated": "2026-12-11T23:53:30.589Z",
+  "films": [
+    {
+      "slug": "sonic-the-hedgehog",
+      "title": "Sonic the Hedgehog / 🇨🇦",
+      "titleAr": "",
+      "year": "2020",
+      "description": "يقوم شرطي في بلدة جرين هيلز الريفية بمساعدة (سونيك القنفذ) على الهروب من الحكومة التي تتطلع للقبض عليه، لكن هل هذا له سبب طبيعي؟ ولم تطارده الحكومة من الأساس؟",
+      "descriptionAr": "",
+      "poster": "",
+      "video": "https://t.me/Netflix_4u1bot?start=zVxrSoz5",
+      "videoKind": "external",
+      "added": "2026-12-11T23:53:30.588Z",
+      "updated": "2026-12-11T23:53:30.588Z"
+    }
+  ]
 }
