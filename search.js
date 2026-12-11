@@ -45,6 +45,8 @@
   var lastWikiQuery = '';
   var apiResults = [];
   var wikiResults = [];
+  var tmdbResults = [];
+  var lastTmdbQuery = '';
   var apiLoading = false;
   var wikiLoading = false;
   var apiFailed = false;
@@ -115,6 +117,7 @@
     if (q) {
       R.searchIndex(q, 200).forEach(function (hit) { add(toResult(hit.item.raw, hit.item.type, 'catalogue'), 0); });
       apiResults.forEach(function (res) { add(res, 1); });
+      tmdbResults.forEach(function (res) { add(res, 1); });
       wikiResults.forEach(function (res) { add(res, 2); });
     } else {
       R.index.all().forEach(function (item) { add(toResult(item.raw, item.type, 'catalogue'), 0); });
@@ -262,6 +265,7 @@
     slice.forEach(function (entry) {
       if (budget >= 12) return;
       var res = entry.res;
+      if (R.isTmdbId && R.isTmdbId(res.id)) return;
       if (res.rating !== null && res.raw && res.raw.poster) return;
       var key = res.type + ':' + res.id;
       if (enriched[key]) return;
@@ -489,6 +493,20 @@
   function runRemoteSearch(query) {
     var q = query.trim();
     if (q.length < 2) return;
+
+    /* Optional TMDB layer: only runs when a key is set in this browser. */
+    if (window.RSMTMDB && window.RSMTMDB.enabled() && q !== lastTmdbQuery) {
+      lastTmdbQuery = q;
+      window.RSMTMDB.search(q).then(function (metas) {
+        tmdbResults = [];
+        (metas || []).forEach(function (m) {
+          var res = toResult(m, m.type, 'tmdb');
+          if (res) tmdbResults.push(res);
+        });
+        matches = compute();
+        paint(true);
+      }).catch(function () {});
+    }
 
     /* Tier 1: Cinemeta's own search catalogues (movie + series). */
     if (q !== lastCatalogQuery) {
