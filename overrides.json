@@ -1,8 +1,5 @@
 {
   "version": 1,
   "updated": "2026-12-11T20:00:00.000Z",
-  "titles": [
-    { "id": "tt0111161", "title": "Overridden Shawshank", "titleAr": "تجربة عربية", "description": "An overridden description for testing.", "descriptionAr": "", "poster": "", "hidden": false },
-    { "id": "tt0068646", "title": "", "titleAr": "", "description": "", "descriptionAr": "", "poster": "", "hidden": true }
-  ]
+  "titles": []
 }
