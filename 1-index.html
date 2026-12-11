@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RSMFLIX — Movies &amp; Series</title>
+<meta name="description" content="RSMFLIX is a catalogue for browsing movies and series: ratings, cast, storylines and trailers, in English and Arabic.">
+<meta name="theme-color" content="#07070a">
+<meta name="color-scheme" content="dark">
+<meta name="application-name" content="RSMFLIX">
+<link rel="canonical" href="https://darkcp0.github.io/rsmflix/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="favicon.svg">
+
+<meta property="og:site_name" content="RSMFLIX">
+<meta property="og:title" content="RSMFLIX — Movies &amp; Series">
+<meta property="og:description" content="Browse movies and series: ratings, cast, storylines and trailers, in English and Arabic.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://darkcp0.github.io/rsmflix/">
+<meta property="og:image" content="https://images.metahub.space/background/large/tt0111161/img">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="RSMFLIX — Movies &amp; Series">
+<meta name="twitter:description" content="Browse movies and series: ratings, cast, storylines and trailers, in English and Arabic.">
+<meta name="twitter:image" content="https://images.metahub.space/background/large/tt0111161/img">
+
+<script>
+  /* Set language and direction before first paint so Arabic never flashes LTR. */
+  (function () {
+    var lang = 'en';
+    try {
+      var fromUrl = new URLSearchParams(location.search).get('lang');
+      var stored = localStorage.getItem('rsmflix.lang');
+      var nav = (navigator.languages && navigator.languages[0]) || navigator.language || '';
+      var pick = function (v) { return v && String(v).toLowerCase().indexOf('ar') === 0 ? 'ar' : null; };
+      lang = pick(fromUrl) || pick(stored) || pick(nav) || 'en';
+    } catch (e) {}
+    var el = document.documentElement;
+    el.setAttribute('lang', lang);
+    el.setAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
+    if (lang === 'ar') el.classList.add('is-rtl');
+  })();
+</script>
+
+<link rel="preconnect" href="https://v3-cinemeta.strem.io" crossorigin>
+<link rel="preconnect" href="https://cinemeta-catalogs.strem.io" crossorigin>
+<link rel="preconnect" href="https://images.metahub.space" crossorigin>
+<link rel="preconnect" href="https://i.ytimg.com" crossorigin>
+<link rel="dns-prefetch" href="https://ar.wikipedia.org">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip-link" href="#main" data-i18n="a11y.skip">Skip to content</a>
+
+<header class="site-header" id="site-header">
+  <div class="header-bar">
+    <a class="wordmark" href="#/" aria-label="RSMFLIX home">RSMFLIX</a>
+
+    <nav class="nav" aria-label="Browse" id="main-nav">
+      <a href="#/" data-view="home" data-i18n="nav.home">Home</a>
+      <a href="#/movies" data-view="movies" data-i18n="nav.movies">Movies</a>
+      <a href="#/series" data-view="series" data-i18n="nav.series">Series</a>
+    </nav>
+
+    <form class="search-form" id="search-form" role="search" autocomplete="off">
+      <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <circle cx="11" cy="11" r="7"></circle>
+        <line x1="16.5" y1="16.5" x2="21" y2="21"></line>
+      </svg>
+      <label class="visually-hidden" for="search-input" data-i18n="search.label">Search movies and series</label>
+      <input class="search-input" id="search-input" name="q" type="search" placeholder="Search movies and series"
+             enterkeyhint="search" spellcheck="false" autocomplete="off" data-i18n-placeholder="search.placeholder">
+      <button class="search-clear" id="search-clear" type="button" aria-label="Clear search" data-i18n-aria="search.clear" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+      </button>
+    </form>
+
+    <div class="lang-switch" role="group" aria-label="Language" data-i18n-aria="lang.label" id="lang-switch">
+      <button class="lang-btn" type="button" data-lang="en" lang="en">EN</button>
+      <button class="lang-btn" type="button" data-lang="ar" lang="ar">عربي</button>
+    </div>
+  </div>
+</header>
+
+<main id="main" tabindex="-1">
+  <section class="hero is-loading" id="hero" aria-label="Featured title" hidden></section>
+
+  <div class="rows" id="rows" hidden></div>
+
+  <section class="results" id="results" aria-labelledby="results-title" hidden>
+    <div class="results-head">
+      <h1 class="results-title" id="results-title">Search</h1>
+      <p class="results-count" id="results-count" aria-live="polite"></p>
+      <div class="chips" id="active-filters"></div>
+    </div>
+
+    <div class="filter-toggle-row">
+      <button class="btn btn-ghost btn-small filter-toggle" id="filters-toggle" type="button" aria-expanded="false" aria-controls="filters">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" class="filter-icon"><path d="M4 6h16M7 12h10M10 18h4"></path></svg>
+        <span data-i18n="search.filters">Filters</span>
+        <span class="filter-badge" id="filter-badge" hidden>0</span>
+      </button>
+      <p class="index-status" id="index-status"></p>
+    </div>
+
+    <form class="filters" id="filters" aria-label="Search filters" hidden>
+      <div class="filters-fields" id="filters-fields"></div>
+      <div class="filters-actions">
+        <button class="btn btn-accent btn-small" type="submit" data-i18n="search.apply">Apply filters</button>
+        <button class="btn btn-ghost btn-small" type="button" id="filters-clear" data-i18n="search.clearAll">Clear all</button>
+      </div>
+    </form>
+
+    <div class="grid" id="results-grid"></div>
+    <div class="results-foot" id="results-foot" hidden>
+      <button class="btn btn-ghost btn-small" id="load-more" type="button" data-i18n="search.loadMore">Load more</button>
+    </div>
+    <div class="state" id="results-state" hidden></div>
+  </section>
+
+  <section class="notfound" id="notfound" hidden>
+    <div class="notfound-inner">
+      <p class="notfound-code">404</p>
+      <h1 id="notfound-title" data-i18n="state.notFoundTitle">Page not found</h1>
+      <p id="notfound-body" data-i18n="state.notFoundBody">That address does not exist on RSMFLIX.</p>
+      <a class="btn btn-primary" href="#/" data-i18n="state.notFoundCta">Back to the front page</a>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p class="footer-brand">RSMFLIX</p>
+    <p class="footer-note" data-i18n="footer.note">Metadata from IMDb via Cinemeta, with Arabic titles and synopses from Wikipedia. RSMFLIX hosts and streams no video.</p>
+  </div>
+</footer>
+
+<div class="modal" id="detail-modal" hidden>
+  <div class="modal-panel" id="detail-panel" role="dialog" aria-modal="true" aria-labelledby="detail-heading">
+    <button class="modal-close" id="detail-close" type="button" aria-label="Close details" data-i18n-aria="detail.close">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+    </button>
+    <div id="detail-content"></div>
+  </div>
+</div>
+
+<div class="visually-hidden" id="live-region" role="status" aria-live="polite"></div>
+
+<noscript>
+  <p class="noscript">RSMFLIX needs JavaScript to load the catalogue.</p>
+</noscript>
+
+<script src="i18n.js" defer></script>
+<script src="app.js" defer></script>
+<script src="search.js" defer></script>
+</body>
+</html>
