@@ -1,30 +1,25 @@
 /* RSMFLIX — optional TMDB layer.
 
-   The key is optional and private: it is held in memory for the current
-   page session only, set from /admin.html, and is never written to
-   localStorage, sessionStorage, IndexedDB, cookies or the URL. With no key
-   nothing here runs and the site keeps working on Cinemeta alone. Every
-   failure path returns null or an empty list so a wrong key can never
-   break a page. */
+   The key is optional and private. It can only read public catalogue data,
+   so this device remembers it in localStorage under its own key, set from
+   /admin.html, and the enrichment keeps working after the tab is closed.
+   (The GitHub write token on the admin page is the opposite: it is held in
+   memory for that tab only and never stored.) With no key nothing here runs
+   and the site keeps working on Cinemeta alone. Every failure path returns
+   null or an empty list so a wrong key can never break a page. */
 (function () {
   'use strict';
 
-  /* Older builds saved the key in localStorage; the old name is kept only
-     so a saved copy can be purged. */
-  var LEGACY_KEY_STORAGE = 'rsmflix.tmdb.key';
-  var memoryKey = '';
+  var KEY_STORAGE = 'rsmflix.tmdb.key';
   var BASE = 'https://api.themoviedb.org/3';
   var IMG = 'https://image.tmdb.org/t/p';
   var REGION = 'MA';
 
   var cache = new Map();
 
-  function purgeStored() {
-    try { localStorage.removeItem(LEGACY_KEY_STORAGE); } catch (e) {}
-    try { sessionStorage.removeItem(LEGACY_KEY_STORAGE); } catch (e) {}
+  function readKey() {
+    try { return String(localStorage.getItem(KEY_STORAGE) || '').trim(); } catch (e) { return ''; }
   }
-
-  function readKey() { return memoryKey; }
 
   function enabled() { return readKey().length > 8; }
 
@@ -247,17 +242,17 @@
     }).catch(function () { return []; });
   }
 
-  purgeStored();
-
   window.RSMTMDB = {
     enabled: enabled,
     key: readKey,
     checkKey: checkKey,
     setKey: function (k) {
-      memoryKey = String(k || '').trim();
+      try {
+        if (k) localStorage.setItem(KEY_STORAGE, String(k).trim());
+        else localStorage.removeItem(KEY_STORAGE);
+      } catch (e) {}
       cache.clear();
     },
-    purgeStored: purgeStored,
     search: search,
     byImdb: byImdb,
     detail: detail,
