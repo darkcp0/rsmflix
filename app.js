@@ -450,10 +450,16 @@
      Images and cards
      ============================================================ */
 
+  var FILM_ICON = ['M4 4h16a1 1 0 011 1v14a1 1 0 01-1 1H4a1 1 0 01-1-1V5a1 1 0 011-1z',
+    'M7.5 4v16M16.5 4v16', 'M3 9h4.5M3 15h4.5M16.5 9H21M16.5 15H21'];
+
+  /* Poster art: try the requested size, then a smaller one, then a quiet
+     film-strip placeholder. Initials are kept only as the accessible name. */
   function smartImage(src, alt, opts) {
     opts = opts || {};
     var wrap = h('div', { class: 'art-wrap' });
     var img = document.createElement('img');
+    var retried = false;
     img.loading = opts.eager ? 'eager' : 'lazy';
     img.decoding = 'async';
     img.alt = '';
@@ -462,9 +468,18 @@
       wrap.classList.add('art-ready');
     });
     img.addEventListener('error', function () {
+      if (opts.retrySrc && !retried) {
+        retried = true;
+        img.src = opts.retrySrc;
+        return;
+      }
       img.remove();
       wrap.classList.add('art-ready');
-      wrap.appendChild(h('div', { class: opts.fallbackClass || 'card-fallback', text: initialsOf(alt) }));
+      var fallback = h('div', { class: (opts.fallbackClass || 'card-fallback') + ' card-fallback--art' });
+      fallback.setAttribute('role', 'img');
+      fallback.setAttribute('aria-label', alt || '');
+      fallback.appendChild(svg(FILM_ICON, 'art-placeholder-icon', '0 0 24 24'));
+      wrap.appendChild(fallback);
     });
     img.src = src;
     wrap.appendChild(img);
@@ -489,7 +504,11 @@
     var card = h('a', { class: 'card', href: '#/title/' + ty + '/' + id });
 
     var art = h('div', { class: 'card-art' });
-    art.appendChild(smartImage(POSTER(id, 'medium'), name, { fallbackClass: 'card-fallback', eager: !!opts.eager }));
+    art.appendChild(smartImage(POSTER(id, 'medium'), name, {
+      fallbackClass: 'card-fallback',
+      retrySrc: POSTER(id, 'small'),
+      eager: !!opts.eager
+    }));
     art.appendChild(ratingBadge(item));
     card.appendChild(art);
 
