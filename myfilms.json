@@ -1,5 +1,16 @@
 {
   "version": 1,
-  "updated": "2026-12-11T20:00:00.000Z",
-  "films": []
+  "updated": "2026-12-11T20:22:00.000Z",
+  "films": [
+    {
+      "slug": "test-film",
+      "title": "Test Film",
+      "year": "2026",
+      "description": "Temporary entry used to check the My films row and the player. It is removed right after the check.",
+      "poster": "https://picsum.photos/seed/rsmflix/500/750",
+      "video": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
+      "videoKind": "external",
+      "added": "2026-12-11T20:22:00.000Z"
+    }
+  ]
 }
