@@ -246,7 +246,7 @@
     var key = type + '/' + catalog;
     if (!catalogCache.has(key)) {
       var p = fetchJSON(API + '/catalog/' + type + '/' + catalog + '.json').then(function (d) {
-        var metas = d && Array.isArray(d.metas) ? d.metas : [];
+        var metas = applyOverrides(d && Array.isArray(d.metas) ? d.metas : []);
         indexAddMany(metas, type);
         return metas;
       });
@@ -260,7 +260,7 @@
     var key = type + '/' + id;
     if (!metaCache.has(key)) {
       var p = fetchJSON(API + '/meta/' + type + '/' + id + '.json').then(function (d) {
-        return (d && d.meta) || null;
+        return applyOverride((d && d.meta) || null);
       });
       metaCache.set(key, p);
       p.catch(function () { metaCache.delete(key); });
@@ -280,7 +280,8 @@
     if (!metas || !metas.length) return 0;
     var added = 0;
     for (var i = 0; i < metas.length; i++) {
-      var m = metas[i];
+      var m = applyOverride(metas[i]);
+      if (!m) continue;
       var id = idOf(m);
       if (!id) continue;
       var type = typeOf(m, typeHint);
@@ -304,7 +305,7 @@
         rating: rating,
         genres: genres,
         popularity: Number(m.popularity) || 0,
-        poster: m.poster || POSTER(id, 'medium'),
+        poster: m.posterOverride || m.poster || POSTER(id, 'medium'),
         raw: m
       });
       added++;
@@ -500,13 +501,13 @@
     var id = idOf(item);
     var ty = typeOf(item, type);
     var year = yearOf(item);
-    var name = item.name || t('card.untitled');
-    var card = h('a', { class: 'card', href: '#/title/' + ty + '/' + id });
+    var name = titleOf(item) || t('card.untitled');
+    var card = h('a', { class: 'card', href: item.__href || ('#/title/' + ty + '/' + id) });
 
     var art = h('div', { class: 'card-art' });
-    art.appendChild(smartImage(POSTER(id, 'medium'), name, {
+    art.appendChild(smartImage(posterOf(item, 'medium'), name, {
       fallbackClass: 'card-fallback',
-      retrySrc: POSTER(id, 'small'),
+      retrySrc: item.posterOverride ? null : POSTER(id, 'small'),
       eager: !!opts.eager
     }));
     art.appendChild(ratingBadge(item));
@@ -597,7 +598,7 @@
     var rating = ratingOf(item);
     var year = yearOf(item);
     var genres = genresOf(item).slice(0, 3);
-    var title = item.name || t('card.untitled');
+    var title = titleOf(item) || t('card.untitled');
     var trailer = trailerOf(item);
 
     heroEl.textContent = '';
@@ -609,7 +610,7 @@
     bg.decoding = 'async';
     bg.fetchPriority = 'high';
     bg.addEventListener('load', function () { bg.classList.add('is-loaded'); });
-    bg.src = BACKDROP(id, 'large');
+    bg.src = backdropOf(item, 'large');
     media.appendChild(bg);
     heroEl.appendChild(media);
 
@@ -633,8 +634,9 @@
     ]).forEach(function (node) { metaRow.appendChild(node); });
     content.appendChild(metaRow);
 
-    if (item.description) {
-      var heroSynopsis = h('p', { class: 'hero-synopsis', text: item.description });
+    var heroText = synopsisOf(item);
+    if (heroText) {
+      var heroSynopsis = h('p', { class: 'hero-synopsis', text: heroText });
       content.appendChild(heroSynopsis);
       if (I.isRTL()) {
         fetchArabicSynopsis(id).then(function (text) {
@@ -798,6 +800,11 @@
     announce: announce,
     getCatalog: getCatalog,
     getMeta: getMeta,
+    posterOf: posterOf,
+    backdropOf: backdropOf,
+    titleOf: titleOf,
+    overrideFor: overrideFor,
+    isTmdbId: isTmdbId,
     fetchJSON: fetchJSON,
     fold: fold,
     scoreTitle: scoreTitle,
@@ -824,6 +831,7 @@
 
   var ROWS = {
     home: [
+      { key: 'myfilms', kind: 'myfilms' },
       { key: 'newReleases', kind: 'new' },
       { key: 'legendary', kind: 'classics' },
       { key: 'trendingMovies', kind: 'catalog', type: 'movie', catalog: 'top' },
@@ -958,6 +966,7 @@
   }
 
   function buildRow(def) {
+    if (def.kind === 'myfilms') return buildMyFilmsRow(def);
     var label = rowLabel(def);
     var section = h('section', { class: 'row', 'aria-label': label });
     var scroller = h('div', {
@@ -1157,9 +1166,17 @@
     detailSkeleton();
     panel.setAttribute('aria-busy', 'true');
 
-    getMeta(type, id).then(function (meta) {
+    var base = isTmdbId(id) ? tmdbMeta(id) : getMeta(type, id);
+    var extraP = Promise.resolve(null);
+    if (tmdbReady() && !isTmdbId(id)) {
+      extraP = window.RSMTMDB.byImdb(id).catch(function () { return null; });
+    }
+
+    Promise.all([base, extraP]).then(function (both) {
       if (token !== detailToken) return;
       panel.removeAttribute('aria-busy');
+      var meta = both[0];
+      if (meta && both[1]) meta = mergeTmdb(meta, both[1]);
       if (!meta) {
         detailError(t('detail.notFound'), '', function () { loadDetail(type, id, playTrailer); });
         return;
@@ -1178,11 +1195,11 @@
     var pairs = [
       ['meta[property="og:title"]', 'content', title + ' — RSMFLIX'],
       ['meta[property="og:description"]', 'content', desc],
-      ['meta[property="og:image"]', 'content', BACKDROP(id, 'large')],
+      ['meta[property="og:image"]', 'content', backdropOf(meta, 'large')],
       ['meta[property="og:url"]', 'content', location.href],
       ['meta[name="twitter:title"]', 'content', title + ' — RSMFLIX'],
       ['meta[name="twitter:description"]', 'content', desc],
-      ['meta[name="twitter:image"]', 'content', BACKDROP(id, 'large')]
+      ['meta[name="twitter:image"]', 'content', backdropOf(meta, 'large')]
     ];
     pairs.forEach(function (pair) {
       var el = document.querySelector(pair[0]);
@@ -1196,11 +1213,11 @@
 
   function renderDetail(meta, type, id, playTrailer) {
     var ty = typeOf(meta, type);
-    var title = meta.name || t('card.untitled');
+    var title = titleOf(meta) || t('card.untitled');
     var rating = ratingOf(meta);
     var year = yearOf(meta);
     var genres = genresOf(meta);
-    var trailer = trailerOf(meta);
+    var trailer = trailerOf(meta) || meta.__tmdbTrailer || null;
 
     setMetaFor(meta, id, title);
     detailContent.textContent = '';
@@ -1211,7 +1228,7 @@
     bg.alt = '';
     bg.decoding = 'async';
     bg.addEventListener('load', function () { bg.classList.add('is-loaded'); });
-    bg.src = BACKDROP(id, 'large');
+    bg.src = backdropOf(meta, 'large');
     hero.appendChild(bg);
 
     var head = h('div', { class: 'detail-head' });
@@ -1224,7 +1241,7 @@
       poster.remove();
       posterWrap.appendChild(h('div', { class: 'card-fallback', text: initialsOf(title) }));
     });
-    poster.src = POSTER(id, 'large');
+    poster.src = posterOf(meta, 'large');
     posterWrap.appendChild(poster);
     head.appendChild(posterWrap);
 
@@ -1273,15 +1290,16 @@
     var trailerSlot = h('div', { class: 'trailer' });
     body.appendChild(trailerSlot);
 
-    if (meta.description) {
+    var synopsisText = synopsisOf(meta);
+    if (synopsisText) {
       var synopsis = h('section', { class: 'detail-section' },
         h('h3', { text: t('detail.synopsis') }),
-        h('p', { class: 'detail-synopsis', text: meta.description })
+        h('p', { class: 'detail-synopsis', text: synopsisText })
       );
       body.appendChild(synopsis);
     }
 
-    if (I.isRTL()) {
+    if (I.isRTL() && !meta.__arSynopsis) {
       var arSlot = h('p', { class: 'detail-synopsis detail-synopsis--ar', hidden: true });
       body.appendChild(arSlot);
       fetchArabicSynopsis(id).then(function (text) {
@@ -1304,6 +1322,28 @@
       facts.forEach(function (pair) { dl.appendChild(factRow(pair[0], pair[1])); });
       body.appendChild(h('section', { class: 'detail-section' },
         h('h3', { text: t('detail.details') }), dl));
+    }
+
+    if (meta.__providers && meta.__providers.length) {
+      var prov = h('div', { class: 'providers' });
+      meta.__providers.slice(0, 10).forEach(function (p) {
+        var chip = h('span', { class: 'provider' });
+        if (p.logo) {
+          var logo = document.createElement('img');
+          logo.className = 'provider-logo';
+          logo.alt = '';
+          logo.loading = 'lazy';
+          logo.decoding = 'async';
+          logo.src = p.logo;
+          logo.addEventListener('error', function () { logo.remove(); });
+          chip.appendChild(logo);
+        }
+        chip.appendChild(h('span', { class: 'provider-name', text: p.name }));
+        prov.appendChild(chip);
+      });
+      body.appendChild(h('section', { class: 'detail-section' },
+        h('h3', { text: t('detail.where') }), prov,
+        h('p', { class: 'trailer-note', text: t('detail.whereNote') })));
     }
 
     if (meta.cast && meta.cast.length) {
@@ -1427,7 +1467,7 @@
   }
 
   function dismissDetail() {
-    if (location.hash.indexOf('#/title/') === 0) location.hash = lastListHash || '#/';
+    if (location.hash.indexOf('#/title/') === 0 || location.hash.indexOf('#/my/') === 0) location.hash = lastListHash || '#/';
     else closeDetail();
   }
 
@@ -1450,6 +1490,451 @@
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     }
   });
+
+  /* ============================================================
+     Overrides — edits the owner made from /admin.html
+
+     overrides.json holds one record per title, keyed by IMDb id:
+     title, titleAr, description, descriptionAr, poster, hidden.
+     They are applied at the data layer so every surface (rows,
+     hero, search, detail) shows the same edited title.
+     ============================================================ */
+
+  var overrides = { map: {}, loaded: false, promise: null };
+
+  function loadOverrides() {
+    if (overrides.promise) return overrides.promise;
+    overrides.promise = fetchJSON('overrides.json?v=' + Date.now(), 6000).then(function (data) {
+      var list = data && Array.isArray(data.titles) ? data.titles : [];
+      list.forEach(function (o) {
+        if (o && o.id) overrides.map[String(o.id)] = o;
+      });
+      overrides.loaded = true;
+    }).catch(function () { overrides.loaded = true; });
+    return overrides.promise;
+  }
+
+  function overrideFor(id) {
+    if (!id) return null;
+    return overrides.map[String(id)] || null;
+  }
+
+  /* A copy carrying the owner's edits, or null when the title is hidden. */
+  function applyOverride(meta) {
+    if (!meta) return null;
+    var ov = overrideFor(idOf(meta));
+    if (!ov) return meta;
+    if (ov.hidden) return null;
+    var out = {};
+    Object.keys(meta).forEach(function (k) { out[k] = meta[k]; });
+    if (ov.title) out.name = ov.title;
+    if (ov.titleAr) out.nameAr = ov.titleAr;
+    if (ov.description) out.description = ov.description;
+    if (ov.descriptionAr) out.descriptionAr = ov.descriptionAr;
+    if (ov.poster) out.posterOverride = ov.poster;
+    out.hasOverride = true;
+    return out;
+  }
+
+  function applyOverrides(list) {
+    var out = [];
+    (list || []).forEach(function (m) {
+      var r = applyOverride(m);
+      if (r) out.push(r);
+    });
+    return out;
+  }
+
+  function posterOf(item, size) {
+    if (item && item.posterOverride) return item.posterOverride;
+    return POSTER(idOf(item), size || 'medium');
+  }
+
+  function backdropOf(item, size) {
+    if (item && item.backdropOverride) return item.backdropOverride;
+    return BACKDROP(idOf(item), size || 'large');
+  }
+
+  /* Titles the owner typed in Arabic are used when the site is in Arabic. */
+  function titleOf(item) {
+    if (!item) return '';
+    if (I.lang() === 'ar' && item.nameAr) return item.nameAr;
+    return item.name || '';
+  }
+
+  function synopsisOf(item) {
+    if (!item) return '';
+    if (I.lang() === 'ar' && item.descriptionAr) return item.descriptionAr;
+    return item.description || '';
+  }
+
+  /* ============================================================
+     My films — the manifest the owner fills from /admin.html
+     ============================================================ */
+
+  var MYFILMS_MANIFEST = 'myfilms.json';
+  var myFilms = { films: [], promise: null };
+
+  function absoluteUrl(path) {
+    if (!path) return '';
+    if (/^(https?:|data:|blob:)/i.test(path)) return path;
+    try { return new URL(path, document.baseURI).href; } catch (e) { return path; }
+  }
+
+  function normalizeFilms(data) {
+    var list = data && Array.isArray(data.films) ? data.films : [];
+    var out = [];
+    list.forEach(function (f) {
+      if (!f || !f.slug || !f.title) return;
+      var video = f.video || f.videoUrl || '';
+      if (!video) return;
+      out.push({
+        slug: String(f.slug),
+        title: String(f.title),
+        titleAr: f.titleAr ? String(f.titleAr) : '',
+        year: f.year ? String(f.year) : '',
+        description: f.description ? String(f.description) : '',
+        descriptionAr: f.descriptionAr ? String(f.descriptionAr) : '',
+        poster: absoluteUrl(f.poster || ''),
+        video: absoluteUrl(video),
+        videoKind: f.videoKind || (f.videoUrl ? 'external' : 'file'),
+        added: f.added || ''
+      });
+    });
+    return out;
+  }
+
+  function loadMyFilms() {
+    if (myFilms.promise) return myFilms.promise;
+    myFilms.promise = fetchJSON(MYFILMS_MANIFEST + '?v=' + Date.now(), 9000).then(function (data) {
+      myFilms.films = normalizeFilms(data);
+      return myFilms.films;
+    }).catch(function () {
+      myFilms.films = [];
+      return myFilms.films;
+    });
+    return myFilms.promise;
+  }
+
+  function findFilm(slug) {
+    for (var i = 0; i < myFilms.films.length; i++) {
+      if (myFilms.films[i].slug === slug) return myFilms.films[i];
+    }
+    return null;
+  }
+
+  function filmTitle(film) {
+    if (I.lang() === 'ar' && film.titleAr) return film.titleAr;
+    return film.title;
+  }
+
+  function filmDescription(film) {
+    if (I.lang() === 'ar' && film.descriptionAr) return film.descriptionAr;
+    return film.description || '';
+  }
+
+  function createFilmCard(film, opts) {
+    opts = opts || {};
+    var title = filmTitle(film);
+    var card = h('a', { class: 'card', href: '#/my/' + encodeURIComponent(film.slug) });
+    var art = h('div', { class: 'card-art' });
+    art.appendChild(smartImage(film.poster, title, {
+      fallbackClass: 'card-fallback',
+      eager: !!opts.eager
+    }));
+    art.appendChild(h('span', { class: 'card-badge card-badge--play', 'aria-hidden': 'true' }, svg(ICON.play)));
+    card.appendChild(art);
+    card.appendChild(h('div', { class: 'card-body' },
+      h('div', { class: 'card-name', text: title }),
+      h('div', { class: 'card-sub' },
+        film.year ? h('span', { class: 'num', dir: 'ltr', text: film.year }) : null,
+        film.year ? document.createTextNode(' · ') : null,
+        document.createTextNode(t('myfilm.badge'))
+      )
+    ));
+    card.setAttribute('aria-label', title + (film.year ? ', ' + film.year : '') + ', ' + t('myfilm.badge'));
+    return card;
+  }
+
+  function buildMyFilmsRow(def) {
+    var label = rowLabel(def);
+    var section = h('section', { class: 'row', 'aria-label': label, hidden: true });
+    var scroller = h('div', { class: 'row-scroller', tabindex: '0', role: 'group', 'aria-label': label });
+
+    section.appendChild(h('div', { class: 'row-head' },
+      h('h2', { class: 'row-title', text: label }),
+      h('span', { class: 'row-hint', text: t('myfilm.badge') })
+    ));
+    section.appendChild(scroller);
+    section.appendChild(h('button', {
+      class: 'row-arrow row-arrow--prev', type: 'button',
+      'aria-label': t('row.scrollLeft', { name: label }),
+      onclick: function () { scrollRow(scroller, -1); }
+    }, svg(ICON.chevronLeft)));
+    section.appendChild(h('button', {
+      class: 'row-arrow row-arrow--next', type: 'button',
+      'aria-label': t('row.scrollRight', { name: label }),
+      onclick: function () { scrollRow(scroller, 1); }
+    }, svg(ICON.chevronRight)));
+
+    scroller.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowRight') { e.preventDefault(); scrollRow(scroller, I.isRTL() ? -1 : 1); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); scrollRow(scroller, I.isRTL() ? 1 : -1); }
+    });
+
+    function paint() {
+      var films = myFilms.films;
+      scroller.textContent = '';
+      if (!films.length) { section.hidden = true; return; }
+      var frag = document.createDocumentFragment();
+      films.forEach(function (f, i) { frag.appendChild(createFilmCard(f, { eager: i < 6 })); });
+      scroller.appendChild(frag);
+      section.hidden = false;
+    }
+
+    loadMyFilms().then(paint);
+    return section;
+  }
+
+  /* ============================================================
+     TMDB (optional)
+
+     The key lives in the owner's browser only, so the richer
+     layer enriches the site on the device that holds it. With no
+     key, nothing here runs and Cinemeta stays the only source.
+     ============================================================ */
+
+  function tmdbReady() {
+    return !!(window.RSMTMDB && window.RSMTMDB.enabled());
+  }
+
+  function isTmdbId(id) { return /^tmdb-(movie|tv)-\d+$/.test(String(id || '')); }
+
+  function tmdbMeta(id) {
+    var parts = String(id).split('-');
+    if (!tmdbReady()) return Promise.reject(new Error('tmdb-unavailable'));
+    return window.RSMTMDB.detail(parts[1], parts[2]).then(function (data) {
+      return window.RSMTMDB.toMeta(data, parts[1]);
+    });
+  }
+
+  /* Merge TMDB facts into a catalogue meta without overwriting what
+     the catalogue already knows. */
+  function mergeTmdb(meta, extra) {
+    if (!extra) return meta;
+    var out = {};
+    Object.keys(meta).forEach(function (k) { out[k] = meta[k]; });
+    if (!out.description && extra.overview) out.description = extra.overview;
+    if (I.lang() === 'ar' && extra.overviewAr) { out.description = extra.overviewAr; out.__arSynopsis = true; }
+    if ((!out.cast || !out.cast.length) && extra.cast && extra.cast.length) out.cast = extra.cast;
+    if ((!out.director || !out.director.length) && extra.director) out.director = extra.director;
+    if ((!out.genre || !out.genre.length) && extra.genre) out.genre = extra.genre;
+    if (!out.imdbRating && extra.rating) out.imdbRating = extra.rating;
+    if (!out.runtime && extra.runtime) out.runtime = extra.runtime;
+    if (!trailerOf(out) && extra.trailer) out.__tmdbTrailer = extra.trailer;
+    if (!out.posterOverride && extra.poster) out.posterOverride = extra.poster;
+    if (!out.backdropOverride && extra.backdrop) out.backdropOverride = extra.backdrop;
+    if (extra.providers && extra.providers.length) out.__providers = extra.providers;
+    return out;
+  }
+
+  /* ============================================================
+     My-film detail: the full video, no IMDb rating block
+     ============================================================ */
+
+  function embedFor(url) {
+    var u = String(url || '');
+    var yt = u.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/|v\/)|youtu\.be\/)([A-Za-z0-9_-]{6,20})/);
+    if (yt) {
+      return {
+        kind: 'iframe',
+        src: 'https://www.youtube-nocookie.com/embed/' + yt[1] + '?rel=0&modestbranding=1&playsinline=1',
+        external: u
+      };
+    }
+    var vm = u.match(/vimeo\.com\/(?:video\/)?(\d{5,12})/);
+    if (vm) return { kind: 'iframe', src: 'https://player.vimeo.com/video/' + vm[1] + '?dnt=1', external: u };
+    var gd = u.match(/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]{10,})/);
+    if (gd) return { kind: 'iframe', src: 'https://drive.google.com/file/d/' + gd[1] + '/preview', external: u };
+    return { kind: 'video', src: u };
+  }
+
+  function setFilmMeta(title, desc, poster) {
+    document.title = title + ' — RSMFLIX';
+    var pairs = [
+      ['meta[property="og:title"]', 'content', title + ' — RSMFLIX'],
+      ['meta[property="og:description"]', 'content', String(desc || '').slice(0, 180)],
+      ['meta[property="og:image"]', 'content', poster || ''],
+      ['meta[property="og:url"]', 'content', location.href],
+      ['meta[name="twitter:title"]', 'content', title + ' — RSMFLIX'],
+      ['meta[name="twitter:description"]', 'content', String(desc || '').slice(0, 180)],
+      ['meta[name="twitter:image"]', 'content', poster || '']
+    ];
+    pairs.forEach(function (pair) {
+      var el = document.querySelector(pair[0]);
+      if (el) el.setAttribute(pair[1], pair[2]);
+    });
+  }
+
+  function openMyFilm(slug, opts) {
+    opts = opts || {};
+    if (!slug) return;
+    var wasOpen = !modal.hidden;
+    if (!wasOpen) lastFocused = document.activeElement;
+    modal.hidden = false;
+    document.body.classList.add('is-locked');
+    if (!wasOpen) closeBtn.focus();
+    currentDetail = { type: 'my', id: slug };
+    var token = ++detailToken;
+    detailSkeleton();
+    panel.setAttribute('aria-busy', 'true');
+    loadMyFilms().then(function () {
+      if (token !== detailToken) return;
+      panel.removeAttribute('aria-busy');
+      var film = findFilm(slug);
+      if (!film) {
+        detailError(t('myfilm.notFound'), t('myfilm.notFoundBody'), function () { openMyFilm(slug, opts); });
+        return;
+      }
+      renderMyFilm(film, opts);
+    });
+  }
+
+  function renderMyFilm(film, opts) {
+    var title = filmTitle(film);
+    var desc = filmDescription(film);
+    setFilmMeta(title, desc, film.poster);
+    detailContent.textContent = '';
+
+    var hero = h('div', { class: 'detail-hero detail-hero--poster' });
+    if (film.poster) {
+      var bg = document.createElement('img');
+      bg.className = 'backdrop backdrop--poster';
+      bg.alt = '';
+      bg.decoding = 'async';
+      bg.addEventListener('load', function () { bg.classList.add('is-loaded'); });
+      bg.src = film.poster;
+      hero.appendChild(bg);
+    }
+
+    var head = h('div', { class: 'detail-head' });
+    var posterWrap = h('div', { class: 'detail-poster' });
+    if (film.poster) {
+      var poster = document.createElement('img');
+      poster.alt = '';
+      poster.decoding = 'async';
+      poster.src = film.poster;
+      poster.addEventListener('error', function () {
+        poster.remove();
+        posterWrap.appendChild(h('div', { class: 'card-fallback', text: initialsOf(title) }));
+      });
+      posterWrap.appendChild(poster);
+    } else {
+      posterWrap.appendChild(h('div', { class: 'card-fallback', text: initialsOf(title) }));
+    }
+    head.appendChild(posterWrap);
+
+    var heading = h('div', { class: 'detail-heading' });
+    heading.appendChild(h('h2', { id: 'detail-heading', class: 'detail-title', text: title }));
+    var badges = h('div', { class: 'detail-badges' });
+    joinDots([
+      film.year ? h('span', { class: 'num', dir: 'ltr', text: film.year }) : null,
+      h('span', { text: t('myfilm.badge') })
+    ]).forEach(function (node) { badges.appendChild(node); });
+    heading.appendChild(badges);
+    head.appendChild(heading);
+    hero.appendChild(head);
+    detailContent.appendChild(hero);
+
+    var body = h('div', { class: 'detail-body' });
+
+    var playerSlot = h('div', { class: 'player' });
+    var embed = embedFor(film.video);
+    var videoEl = null;
+
+    if (embed.kind === 'iframe') {
+      var frame = h('div', { class: 'trailer-frame' });
+      var iframe = document.createElement('iframe');
+      iframe.src = embed.src;
+      iframe.title = title;
+      iframe.loading = 'lazy';
+      iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen';
+      iframe.setAttribute('allowfullscreen', '');
+      iframe.setAttribute('frameborder', '0');
+      frame.appendChild(iframe);
+      playerSlot.appendChild(frame);
+      playerSlot.appendChild(h('p', { class: 'trailer-note' }, t('myfilm.embedNote') + ' ',
+        h('a', { href: embed.external, target: '_blank', rel: 'noopener noreferrer' }, t('myfilm.openVideo'))));
+    } else {
+      var wrap = h('div', { class: 'player-frame' });
+      videoEl = document.createElement('video');
+      videoEl.className = 'player-video';
+      videoEl.controls = true;
+      videoEl.preload = 'metadata';
+      videoEl.setAttribute('playsinline', '');
+      videoEl.setAttribute('webkit-playsinline', '');
+      videoEl.playsInline = true;
+      if (film.poster) videoEl.setAttribute('poster', film.poster);
+      videoEl.src = film.video;
+      videoEl.addEventListener('error', function () {
+        wrap.textContent = '';
+        wrap.appendChild(h('div', { class: 'player-error' },
+          h('strong', { text: t('myfilm.playerError') }),
+          h('span', { text: t('myfilm.playerErrorBody') }),
+          h('a', { class: 'btn btn-ghost btn-small', href: film.video, target: '_blank', rel: 'noopener noreferrer' },
+            svg(ICON.external), document.createTextNode(t('myfilm.openVideo')))
+        ));
+      });
+      wrap.appendChild(videoEl);
+      playerSlot.appendChild(wrap);
+    }
+
+    var actions = h('div', { class: 'detail-actions' });
+    actions.appendChild(h('button', {
+      class: 'btn btn-primary', type: 'button',
+      onclick: function () {
+        if (videoEl) {
+          try { videoEl.play(); } catch (e) {}
+          if (videoEl.requestFullscreen) {
+            videoEl.requestFullscreen().catch(function () {});
+          } else if (videoEl.webkitEnterFullscreen) {
+            videoEl.webkitEnterFullscreen();
+          }
+        }
+        playerSlot.scrollIntoView({ behavior: REDUCED.matches ? 'auto' : 'smooth', block: 'center' });
+      }
+    }, svg(ICON.play), document.createTextNode(t('myfilm.play'))));
+
+    if (videoEl) {
+      actions.appendChild(h('button', {
+        class: 'btn btn-ghost', type: 'button',
+        onclick: function () {
+          if (videoEl.webkitEnterFullscreen) { videoEl.webkitEnterFullscreen(); return; }
+          if (videoEl.requestFullscreen) videoEl.requestFullscreen().catch(function () {});
+        }
+      }, document.createTextNode(t('myfilm.fullscreen'))));
+    }
+
+    actions.appendChild(h('button', {
+      class: 'btn btn-ghost btn-icon', type: 'button', 'aria-label': t('detail.share'), title: t('detail.share'),
+      onclick: function () { copyLink(); }
+    }, svg(ICON.link)));
+    body.appendChild(actions);
+    body.appendChild(playerSlot);
+
+    if (desc) {
+      body.appendChild(h('section', { class: 'detail-section' },
+        h('h3', { text: t('myfilm.story') }),
+        h('p', { class: 'detail-synopsis', text: desc })
+      ));
+    }
+
+    detailContent.appendChild(body);
+
+    if (opts.play && videoEl) {
+      try { videoEl.play(); } catch (e) {}
+    }
+  }
 
   /* ============================================================
      Router
@@ -1518,6 +2003,12 @@
   function route(force) {
     var parsed = parseHash();
     var segs = parsed.segs;
+    if (segs[0] === 'my' && segs.length >= 2) {
+      if (currentView === null) showBrowse('home');
+      notFoundEl.hidden = true;
+      openMyFilm(segs[1], { play: parsed.params.play === '1' });
+      return;
+    }
     if (segs[0] === 'title' && segs.length >= 3) {
       if (currentView === null) showBrowse('home');
       notFoundEl.hidden = true;
@@ -1580,7 +2071,8 @@
   function rerenderAll() {
     applyStatic();
     if (currentDetail && !modal.hidden) {
-      loadDetail(currentDetail.type, currentDetail.id, false);
+      if (currentDetail.type === 'my') openMyFilm(currentDetail.id, {});
+      else loadDetail(currentDetail.type, currentDetail.id, false);
       return;
     }
     currentView = null;
@@ -1613,14 +2105,24 @@
   document.addEventListener('DOMContentLoaded', function () {
     onScroll();
     wireLanguage();
-    route(false);
-    if (!location.hash) {
-      try { history.replaceState(null, '', '#/'); } catch (e) {}
+
+    var booted = false;
+    function boot() {
+      if (booted) return;
+      booted = true;
+      route(false);
+      if (!location.hash) {
+        try { history.replaceState(null, '', '#/'); } catch (e) {}
+      }
+      /* Warm the index once the front page is interactive. */
+      var start = function () { deepBuild(null); };
+      if ('requestIdleCallback' in window) setTimeout(function () { requestIdleCallback(start, { timeout: 2000 }); }, 900);
+      else setTimeout(start, 1200);
     }
-    /* Warm the index once the front page is interactive. */
-    var start = function () { deepBuild(null); };
-    if ('requestIdleCallback' in window) setTimeout(function () { requestIdleCallback(start, { timeout: 2000 }); }, 900);
-    else setTimeout(start, 1200);
+
+    /* Overrides are tiny, but the page never waits long for them. */
+    setTimeout(boot, 1500);
+    loadOverrides().then(boot, boot);
   });
 
   window.addEventListener('offline', function () { announce(t('state.offline')); });
